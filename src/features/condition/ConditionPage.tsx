@@ -57,6 +57,39 @@ function PainBadge({ n }: { n: number }) {
   )
 }
 
+/** 生活負荷のチップ(なし/育児/仕事)。date の体調行の stressors を切り替える */
+function StressorButtons({ date, stressors }: { date: string; stressors: string[] | undefined }) {
+  return (
+    <div className="flex gap-1.5">
+      {[{ id: '', label: 'なし' }, ...STRESSORS].map((c) => {
+        const on = c.id === '' ? stressors?.length === 0 : !!stressors?.includes(c.id)
+        return (
+          <button
+            key={c.id || 'none'}
+            type="button"
+            aria-pressed={on}
+            className={`h-9 flex-1 rounded-full border text-sm ${
+              on
+                ? c.id === ''
+                  ? 'border-emerald-600 bg-emerald-600 font-bold text-white'
+                  : 'border-amber-500 bg-amber-500 font-bold text-white'
+                : 'border-slate-300 bg-white text-slate-600 active:bg-slate-100 dark:border-slate-600 dark:bg-transparent dark:text-slate-300 dark:active:bg-slate-800'
+            }`}
+            onClick={() =>
+              void updateCondition(date, {
+                stressors:
+                  c.id === '' ? toggleNoStressor(stressors) : toggleStressor(stressors, c.id),
+              })
+            }
+          >
+            {c.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 /** 体調・やる気(1〜10)と痛みの記録画面(ADR-014)。記録画面の要約ボタンから開く */
 export function ConditionPage() {
   const [params, setParams] = useSearchParams()
@@ -69,6 +102,23 @@ export function ConditionPage() {
     setParams({ date: d }, { replace: true, state: location.state as unknown })
 
   const condition = useLiveQuery(() => getCondition(date), [date])
+  // 前日の生活負荷は前日が終わってから付けるので、朝の入力と同じ画面で付けられるようにする
+  const yesterday = addDays(date, -1)
+  const yesterdayCondition = useLiveQuery(
+    async () => ({ date: yesterday, row: await getCondition(yesterday) }),
+    [yesterday],
+  )
+  // 前日欄は「開いた時点で前日が未記録」なら出し、その日付を見ている間は出し続ける
+  // (1 タップで消えると「育児+仕事」の複数選択や押し直しができないため)
+  const [yesterdayOpenFor, setYesterdayOpenFor] = useState<string | null>(null)
+  if (
+    yesterdayCondition?.date === yesterday &&
+    yesterdayCondition.row?.stressors === undefined &&
+    yesterdayOpenFor !== date
+  ) {
+    setYesterdayOpenFor(date)
+  }
+  const showYesterdayLoad = yesterdayOpenFor === date
   const weight = useLiveQuery(() => getBodyWeight(date), [date])
   const prevWeight = useLiveQuery(() => getPreviousBodyWeight(date), [date])
   const prevSleep = useLiveQuery(() => getPreviousSleep(date), [date])
@@ -218,39 +268,26 @@ export function ConditionPage() {
           )}
         </section>
 
+        {showYesterdayLoad && (
+          <section className="rounded-xl bg-amber-50 p-2.5 dark:bg-amber-950/40">
+            <div className="mb-1.5 flex items-baseline justify-between">
+              <h2 className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                前日({formatDateLabel(yesterday)})の生活負荷
+              </h2>
+              <span className="text-xs text-amber-700/70 dark:text-amber-400/70">
+                {yesterdayCondition?.row?.stressors === undefined ? '未記録' : '記録済み ✓'}
+              </span>
+            </div>
+            <StressorButtons date={yesterday} stressors={yesterdayCondition?.row?.stressors} />
+          </section>
+        )}
+
         <section>
           <div className="mb-1.5 flex items-baseline justify-between">
             <h2 className="text-sm font-bold">生活負荷</h2>
             <span className="text-xs text-slate-400">回復・トレーニングに響いた負荷</span>
           </div>
-          <div className="flex gap-1.5">
-            {[{ id: '', label: 'なし' }, ...STRESSORS].map((c) => {
-              const stressors = condition?.stressors
-              const on = c.id === '' ? stressors?.length === 0 : !!stressors?.includes(c.id)
-              return (
-                <button
-                  key={c.id || 'none'}
-                  type="button"
-                  aria-pressed={on}
-                  className={`h-9 flex-1 rounded-full border text-sm ${
-                    on
-                      ? c.id === ''
-                        ? 'border-emerald-600 bg-emerald-600 font-bold text-white'
-                        : 'border-amber-500 bg-amber-500 font-bold text-white'
-                      : 'border-slate-300 text-slate-600 active:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:active:bg-slate-800'
-                  }`}
-                  onClick={() =>
-                    void updateCondition(date, {
-                      stressors:
-                        c.id === '' ? toggleNoStressor(stressors) : toggleStressor(stressors, c.id),
-                    })
-                  }
-                >
-                  {c.label}
-                </button>
-              )
-            })}
-          </div>
+          <StressorButtons date={date} stressors={condition?.stressors} />
         </section>
 
         <section>
